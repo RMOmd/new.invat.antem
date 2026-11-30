@@ -17,8 +17,10 @@ import {
   Clock,
   Key,
   Lock,
-  AlertCircle
+  AlertCircle,
+  Trophy
 } from 'lucide-react';
+import { computeAchievements } from '../lib/achievements';
 
 interface ProfileViewProps {
   courseData: CourseData;
@@ -32,6 +34,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
     isSyncing,
     lastSyncedAt,
     allProgress,
+    allSubmissions,
     updateUserPassword,
     resetPasswordForEmail
   } = useAuth();
@@ -93,6 +96,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
   const completedCount = completedActivities.length;
   const overallPercent = totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0;
 
+  const achievements = React.useMemo(
+    () => computeAchievements(courseData, allProgress, allSubmissions),
+    [courseData, allProgress, allSubmissions]
+  );
+  const unlockedAchievementsCount = achievements.filter(a => a.unlocked).length;
+
   const languages: { code: Language; name: string; flag: string }[] = [
     { code: 'ro', name: 'Română', flag: '🇷🇴' },
     { code: 'ru', name: 'Русский', flag: '🇷🇺' },
@@ -146,23 +155,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
         </div>
 
         {/* Learning Quick Stats Bar */}
-        <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 mb-5">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 mb-5">
           <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5 truncate">
               Progres Curs
             </span>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-lg font-black text-blue-600">{overallPercent}%</span>
-              <span className="text-xs text-slate-500 font-semibold">({completedCount}/{totalActivities})</span>
+            <div className="flex items-baseline gap-1 sm:gap-1.5">
+              <span className="text-base sm:text-lg font-black text-blue-600">{overallPercent}%</span>
+              <span className="text-[10px] sm:text-xs text-slate-500 font-semibold truncate">({completedCount}/{totalActivities})</span>
             </div>
           </div>
           <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5 truncate">
               Lecții Finalizate
             </span>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-lg font-black text-emerald-600">{completedCount}</span>
-              <span className="text-xs text-slate-500 font-semibold">lecții</span>
+            <div className="flex items-baseline gap-1 sm:gap-1.5">
+              <span className="text-base sm:text-lg font-black text-emerald-600">{completedCount}</span>
+              <span className="text-[10px] sm:text-xs text-slate-500 font-semibold truncate">lecții</span>
+            </div>
+          </div>
+          <div>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5 truncate">
+              {t('achievements_title')}
+            </span>
+            <div className="flex items-baseline gap-1 sm:gap-1.5">
+              <span className="text-base sm:text-lg font-black text-amber-600">{unlockedAchievementsCount}</span>
+              <span className="text-[10px] sm:text-xs text-slate-500 font-semibold truncate">/ {achievements.length}</span>
             </div>
           </div>
         </div>
@@ -176,6 +194,77 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
           <LogOut className="w-4 h-4" />
           {t('btn_logout')}
         </button>
+      </div>
+
+      {/* Achievements / Trofee Card */}
+      <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+            <Trophy className="w-4 h-4 text-amber-500" />
+            {t('achievements_title')}
+            <span className="text-[11px] font-mono text-slate-400 font-semibold">
+              ({unlockedAchievementsCount}/{achievements.length})
+            </span>
+          </h2>
+          <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+            {Math.round((unlockedAchievementsCount / achievements.length) * 100)}%
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-500">
+          {t('student_card_achievements_desc')}
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          {achievements.map(ach => (
+            <div
+              key={ach.id}
+              className={`p-3 rounded-2xl border flex items-start gap-3 transition-all ${
+                ach.unlocked
+                  ? 'bg-gradient-to-br from-amber-50/70 via-white to-orange-50/40 border-amber-200 shadow-2xs'
+                  : 'bg-slate-50/70 border-slate-200 opacity-60'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0 ${
+                  ach.unlocked
+                    ? 'bg-amber-100 border border-amber-300'
+                    : 'bg-slate-200 filter grayscale'
+                }`}
+              >
+                {ach.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <h4 className="text-xs font-bold text-slate-900 truncate">
+                    {t(ach.titleKey)}
+                  </h4>
+                  {ach.unlocked && (
+                    <span className="text-[9px] font-bold text-amber-700 bg-amber-100 px-1 py-0.2 rounded shrink-0">
+                      ✓
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] text-slate-500 leading-tight mt-0.5 line-clamp-2">
+                  {t(ach.descKey)}
+                </p>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <div className="flex-1 bg-slate-200/80 h-1 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        ach.unlocked ? 'bg-amber-500' : 'bg-slate-400'
+                      }`}
+                      style={{ width: `${ach.progress}%` }}
+                    />
+                  </div>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 shrink-0">
+                    {ach.progress}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Password & Security Card */}
