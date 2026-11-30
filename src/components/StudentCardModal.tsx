@@ -17,6 +17,7 @@ import {
   Calendar,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   Loader2,
   Info,
   Trophy,
@@ -54,6 +55,34 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const [achieveCategory, setAchieveCategory] = useState<'all' | 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'>('all');
+  const [expandedAchieveCategories, setExpandedAchieveCategories] = useState<Record<string, boolean>>({
+    progress: true,
+    skills: true,
+    accuracy: true,
+    writing: true,
+    special: true
+  });
+
+  const toggleAchieveCategory = (catId: string) => {
+    setExpandedAchieveCategories(prev => ({
+      ...prev,
+      [catId]: !prev[catId]
+    }));
+  };
+
+  const expandAllAchieveCategories = () => {
+    setExpandedAchieveCategories({
+      progress: true,
+      skills: true,
+      accuracy: true,
+      writing: true,
+      special: true
+    });
+  };
+
+  const collapseAllAchieveCategories = () => {
+    setExpandedAchieveCategories({});
+  };
 
   // Fetch student progress on mount
   useEffect(() => {
@@ -153,6 +182,66 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
     { id: 'writing', labelKey: 'achieve_cat_writing' },
     { id: 'special', labelKey: 'achieve_cat_special' }
   ];
+
+  const achieveAccordionSections: { id: 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'; icon: string; labelKey: string }[] = [
+    { id: 'progress', icon: '📈', labelKey: 'achieve_cat_progress' },
+    { id: 'skills', icon: '🎯', labelKey: 'achieve_cat_skills' },
+    { id: 'accuracy', icon: '🏹', labelKey: 'achieve_cat_accuracy' },
+    { id: 'writing', icon: '✍️', labelKey: 'achieve_cat_writing' },
+    { id: 'special', icon: '🌟', labelKey: 'achieve_cat_special' }
+  ];
+
+  const renderAchievementCard = (ach: any) => (
+    <div
+      key={ach.id}
+      className={`p-3 rounded-2xl border transition-all flex items-start gap-3 shadow-2xs ${
+        ach.unlocked
+          ? 'bg-gradient-to-br from-amber-50/70 via-white to-orange-50/50 border-amber-200'
+          : 'bg-slate-50/70 border-slate-200 opacity-60'
+      }`}
+    >
+      <div
+        className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0 ${
+          ach.unlocked
+            ? 'bg-amber-100 border border-amber-300 shadow-xs'
+            : 'bg-slate-200 filter grayscale'
+        }`}
+      >
+        {ach.icon}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-1 mb-0.5">
+          <h4 className="text-xs font-bold text-slate-900 truncate">
+            {t(ach.titleKey)}
+          </h4>
+          {ach.unlocked && (
+            <span className="text-[9px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded shrink-0">
+              ✓ Открыто
+            </span>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">
+          {t(ach.descKey)}
+        </p>
+
+        {/* Progress bar */}
+        <div className="mt-1.5 flex items-center gap-2">
+          <div className="flex-1 bg-slate-200/80 h-1 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                ach.unlocked ? 'bg-amber-500' : 'bg-slate-400'
+              }`}
+              style={{ width: `${ach.progress}%` }}
+            />
+          </div>
+          <span className="text-[10px] font-mono text-slate-400 font-bold shrink-0">
+            {ach.progressText}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
 
   // Grouped by section for the requested "folded completed topics"
   // e.g. Tema 1 (12/12), Tema 2 (5/15) with toggle to view exercises
@@ -642,89 +731,129 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Category Filter Pills */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-100 no-scrollbar">
-                    {categories.map(cat => {
-                      const count = cat.id === 'all'
-                        ? achievements.length
-                        : achievements.filter(a => a.category === cat.id).length;
-                      const unlockedInCat = cat.id === 'all'
-                        ? unlockedAchievementsCount
-                        : achievements.filter(a => a.category === cat.id && a.unlocked).length;
+                  {/* Category Filter Pills & Expand/Collapse All */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      {categories.map(cat => {
+                        const count = cat.id === 'all'
+                          ? achievements.length
+                          : achievements.filter(a => a.category === cat.id).length;
+                        const unlockedInCat = cat.id === 'all'
+                          ? unlockedAchievementsCount
+                          : achievements.filter(a => a.category === cat.id && a.unlocked).length;
 
-                      return (
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setAchieveCategory(cat.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                              achieveCategory === cat.id
+                                ? 'bg-amber-500 text-white shadow-xs'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <span>{t(cat.labelKey)}</span>
+                            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                              achieveCategory === cat.id ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-500'
+                            }`}>
+                              {unlockedInCat}/{count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {achieveCategory === 'all' && (
+                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
                         <button
-                          key={cat.id}
                           type="button"
-                          onClick={() => setAchieveCategory(cat.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                            achieveCategory === cat.id
-                              ? 'bg-amber-500 text-white shadow-xs'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                          }`}
+                          onClick={expandAllAchieveCategories}
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
                         >
-                          <span>{t(cat.labelKey)}</span>
-                          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
-                            achieveCategory === cat.id ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-500'
-                          }`}>
-                            {unlockedInCat}/{count}
-                          </span>
+                          {t('stats_expand_all')}
                         </button>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          onClick={collapseAllAchieveCategories}
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
+                        >
+                          {t('stats_collapse_all')}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {filteredAchievements.map(ach => (
-                      <div
-                        key={ach.id}
-                        className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 shadow-2xs ${
-                          ach.unlocked
-                            ? 'bg-gradient-to-br from-amber-50/70 via-white to-orange-50/50 border-amber-200'
-                            : 'bg-slate-50/70 border-slate-200 opacity-60'
-                        }`}
-                      >
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 ${
-                          ach.unlocked
-                            ? 'bg-amber-100 border border-amber-300 shadow-xs'
-                            : 'bg-slate-200 filter grayscale'
-                        }`}>
-                          {ach.icon}
-                        </div>
+                  {/* Accordion view when 'all' is active */}
+                  {achieveCategory === 'all' ? (
+                    <div className="space-y-3">
+                      {achieveAccordionSections.map(sec => {
+                        const itemsInSec = achievements.filter(a => a.category === sec.id);
+                        const unlockedInSec = itemsInSec.filter(a => a.unlocked).length;
+                        const isExpanded = !!expandedAchieveCategories[sec.id];
+                        const secPercent = itemsInSec.length > 0 ? Math.round((unlockedInSec / itemsInSec.length) * 100) : 0;
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                              {t(ach.titleKey)}
-                            </h4>
-                            {ach.unlocked && (
-                              <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded">
-                                ✓ Открыто
-                              </span>
+                        return (
+                          <div
+                            key={sec.id}
+                            className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-2xs hover:border-slate-300 transition-all"
+                          >
+                            {/* Accordion header: e.g. 📈 Progres (2/8) */}
+                            <button
+                              type="button"
+                              onClick={() => toggleAchieveCategory(sec.id)}
+                              className="w-full text-left p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-lg">{sec.icon}</span>
+                                <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                                  {t(sec.labelKey)}
+                                </span>
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                  unlockedInSec === itemsInSec.length && itemsInSec.length > 0
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : unlockedInSec > 0
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}>
+                                  {unlockedInSec} / {itemsInSec.length}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3 shrink-0">
+                                <div className="hidden sm:flex items-center gap-2 w-28">
+                                  <div className="flex-1 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                                    <div
+                                      className="bg-amber-500 h-full rounded-full transition-all"
+                                      style={{ width: `${secPercent}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[10px] font-mono font-bold text-slate-500">{secPercent}%</span>
+                                </div>
+                                <div className="p-1 rounded-md text-slate-400">
+                                  {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                </div>
+                              </div>
+                            </button>
+
+                            {/* Accordion content */}
+                            {isExpanded && (
+                              <div className="p-3.5 bg-slate-50/50 border-t border-slate-100">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  {itemsInSec.map(ach => renderAchievementCard(ach))}
+                                </div>
+                              </div>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">
-                            {t(ach.descKey)}
-                          </p>
-
-                          {/* Mini Progress */}
-                          <div className="mt-2 flex items-center gap-2">
-                            <div className="flex-1 bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all ${
-                                  ach.unlocked ? 'bg-amber-500' : 'bg-slate-400'
-                                }`}
-                                style={{ width: `${ach.progress}%` }}
-                              />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400 font-bold shrink-0">
-                              {ach.progressText}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    /* Specific category selected */
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {filteredAchievements.map(ach => renderAchievementCard(ach))}
+                    </div>
+                  )}
                 </div>
               )}
 
