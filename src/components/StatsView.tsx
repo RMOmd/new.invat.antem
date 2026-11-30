@@ -102,6 +102,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivi
 
   const [filterCompletedOnly, setFilterCompletedOnly] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [achieveCategory, setAchieveCategory] = useState<'all' | 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'>('all');
 
   const toggleSection = (sectionId: string) => {
     setExpandedSections(prev => ({
@@ -122,7 +123,19 @@ export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivi
     setExpandedSections({});
   };
 
-  // Filter sections according to toggle and search query
+  const filteredAchievements = useMemo(() => {
+    if (achieveCategory === 'all') return achievements;
+    return achievements.filter(a => a.category === achieveCategory);
+  }, [achievements, achieveCategory]);
+
+  const categories: { id: 'all' | 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'; labelKey: string }[] = [
+    { id: 'all', labelKey: 'achieve_cat_all' },
+    { id: 'progress', labelKey: 'achieve_cat_progress' },
+    { id: 'skills', labelKey: 'achieve_cat_skills' },
+    { id: 'accuracy', labelKey: 'achieve_cat_accuracy' },
+    { id: 'writing', labelKey: 'achieve_cat_writing' },
+    { id: 'special', labelKey: 'achieve_cat_special' }
+  ];
   const filteredSections = useMemo(() => {
     return sectionStats.filter(sec => {
       if (filterCompletedOnly && sec.completedCount === 0) {
@@ -237,7 +250,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivi
               </span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Награды и трофеи за активность и успехи в изучении румынского языка
+              {t('student_card_achievements_desc')}
             </p>
           </div>
           <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
@@ -245,8 +258,40 @@ export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivi
           </span>
         </div>
 
+        {/* Category Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-3 border-b border-slate-100 no-scrollbar">
+          {categories.map(cat => {
+            const count = cat.id === 'all'
+              ? achievements.length
+              : achievements.filter(a => a.category === cat.id).length;
+            const unlockedInCat = cat.id === 'all'
+              ? unlockedAchievementsCount
+              : achievements.filter(a => a.category === cat.id && a.unlocked).length;
+
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setAchieveCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  achieveCategory === cat.id
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                }`}
+              >
+                <span>{t(cat.labelKey)}</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                  achieveCategory === cat.id ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-500'
+                }`}>
+                  {unlockedInCat}/{count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {achievements.map(ach => (
+          {filteredAchievements.map(ach => (
             <div
               key={ach.id}
               className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 shadow-2xs ${

@@ -46,6 +46,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
   const [confirmPasswordVal, setConfirmPasswordVal] = React.useState('');
   const [passStatus, setPassStatus] = React.useState<{ ok: boolean; msg: string } | null>(null);
   const [isUpdatingPass, setIsUpdatingPass] = React.useState(false);
+  const [achieveCategory, setAchieveCategory] = React.useState<'all' | 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'>('all');
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,6 +102,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
     [courseData, allProgress, allSubmissions]
   );
   const unlockedAchievementsCount = achievements.filter(a => a.unlocked).length;
+
+  const filteredAchievements = React.useMemo(() => {
+    if (achieveCategory === 'all') return achievements;
+    return achievements.filter(a => a.category === achieveCategory);
+  }, [achievements, achieveCategory]);
+
+  const categories: { id: 'all' | 'progress' | 'skills' | 'accuracy' | 'writing' | 'special'; labelKey: string }[] = [
+    { id: 'all', labelKey: 'achieve_cat_all' },
+    { id: 'progress', labelKey: 'achieve_cat_progress' },
+    { id: 'skills', labelKey: 'achieve_cat_skills' },
+    { id: 'accuracy', labelKey: 'achieve_cat_accuracy' },
+    { id: 'writing', labelKey: 'achieve_cat_writing' },
+    { id: 'special', labelKey: 'achieve_cat_special' }
+  ];
 
   const languages: { code: Language; name: string; flag: string }[] = [
     { code: 'ro', name: 'Română', flag: '🇷🇴' },
@@ -215,8 +230,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ courseData }) => {
           {t('student_card_achievements_desc')}
         </p>
 
+        {/* Category Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-100 no-scrollbar">
+          {categories.map(cat => {
+            const count = cat.id === 'all'
+              ? achievements.length
+              : achievements.filter(a => a.category === cat.id).length;
+            const unlockedInCat = cat.id === 'all'
+              ? unlockedAchievementsCount
+              : achievements.filter(a => a.category === cat.id && a.unlocked).length;
+
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setAchieveCategory(cat.id)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all flex items-center gap-1 shrink-0 cursor-pointer ${
+                  achieveCategory === cat.id
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                }`}
+              >
+                <span>{t(cat.labelKey)}</span>
+                <span className={`text-[9px] px-1 py-0.2 rounded-full font-semibold ${
+                  achieveCategory === cat.id ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-500'
+                }`}>
+                  {unlockedInCat}/{count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          {achievements.map(ach => (
+          {filteredAchievements.map(ach => (
             <div
               key={ach.id}
               className={`p-3 rounded-2xl border flex items-start gap-3 transition-all ${
