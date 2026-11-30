@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { CourseData } from '../types/course';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { computeAchievements } from '../lib/achievements';
 import {
   Trophy,
   CheckCircle,
@@ -12,7 +13,8 @@ import {
   ChevronDown,
   Layers,
   Search,
-  BookOpen
+  BookOpen,
+  Sparkles
 } from 'lucide-react';
 
 interface StatsViewProps {
@@ -21,8 +23,15 @@ interface StatsViewProps {
 }
 
 export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivityById }) => {
-  const { currentUser, allProgress, logout } = useAuth();
+  const { currentUser, allProgress, allSubmissions, logout } = useAuth();
   const { t } = useLanguage();
+
+  // Calculate achievements
+  const achievements = useMemo(
+    () => computeAchievements(courseData, allProgress, allSubmissions),
+    [courseData, allProgress, allSubmissions]
+  );
+  const unlockedAchievementsCount = achievements.filter(a => a.unlocked).length;
 
   // Calculate aggregate stats
   const allActivities = useMemo(() => courseData.sections.flatMap(s => s.activities), [courseData.sections]);
@@ -204,13 +213,90 @@ export const StatsView: React.FC<StatsViewProps> = ({ courseData, onSelectActivi
 
           <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl">
             <div className="flex items-center gap-1.5 text-purple-700 text-xs font-semibold mb-1">
-              <Clock className="w-4 h-4" /> {t('stats_kpi_current_level')}
+              <Trophy className="w-4 h-4 text-amber-500" /> {t('achievements_title')}
             </div>
             <div className="text-2xl font-extrabold text-purple-900">
-              A1+
+              {unlockedAchievementsCount} <span className="text-xs font-normal text-slate-500">/ {achievements.length}</span>
             </div>
-            <div className="text-[11px] text-purple-600 mt-0.5">Antem Moldova</div>
+            <div className="text-[11px] text-purple-600 mt-0.5">
+              {Math.round((unlockedAchievementsCount / achievements.length) * 100)}% {t('stats_kpi_of_course')}
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* Achievements & Badges Showcase */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 mb-6 shadow-xs">
+        <div className="flex items-center justify-between gap-3 mb-3 pb-2 border-b border-slate-100">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-500" />
+              <span>{t('achievements_title')}</span>
+              <span className="text-xs font-semibold text-slate-500 font-mono">
+                ({unlockedAchievementsCount} / {achievements.length})
+              </span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Награды и трофеи за активность и успехи в изучении румынского языка
+            </p>
+          </div>
+          <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+            {Math.round((unlockedAchievementsCount / achievements.length) * 100)}%
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {achievements.map(ach => (
+            <div
+              key={ach.id}
+              className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 shadow-2xs ${
+                ach.unlocked
+                  ? 'bg-gradient-to-br from-amber-50/70 via-white to-orange-50/50 border-amber-200'
+                  : 'bg-slate-50/70 border-slate-200 opacity-60'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 ${
+                  ach.unlocked
+                    ? 'bg-amber-100 border border-amber-300 shadow-xs'
+                    : 'bg-slate-200 filter grayscale'
+                }`}
+              >
+                {ach.icon}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    {t(ach.titleKey)}
+                  </h4>
+                  {ach.unlocked && (
+                    <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded shrink-0">
+                      ✓ Открыто
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">
+                  {t(ach.descKey)}
+                </p>
+
+                {/* Progress bar */}
+                <div className="mt-2 flex items-center gap-2">
+                  <div className="flex-1 bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        ach.unlocked ? 'bg-amber-500' : 'bg-slate-400'
+                      }`}
+                      style={{ width: `${ach.progress}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-400 font-bold shrink-0">
+                    {ach.progressText}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

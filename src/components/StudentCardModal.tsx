@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { CourseData, ActivityProgress, AssignmentSubmission } from '../types/course';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { computeAchievements, Achievement } from '../lib/achievements';
 import {
   User,
   X,
@@ -15,8 +16,12 @@ import {
   Search,
   Calendar,
   ChevronRight,
+  ChevronDown,
   Loader2,
-  Info
+  Info,
+  Trophy,
+  Layers,
+  Sparkles
 } from 'lucide-react';
 
 export interface StudentCardTarget {
@@ -45,8 +50,9 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
 
   const [loading, setLoading] = useState(true);
   const [progressMap, setProgressMap] = useState<Record<string, ActivityProgress>>({});
-  const [activeTab, setActiveTab] = useState<'exercises' | 'submissions' | 'weak'>('exercises');
+  const [activeTab, setActiveTab] = useState<'exercises' | 'achievements' | 'submissions' | 'weak'>('exercises');
   const [searchFilter, setSearchFilter] = useState('');
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
   // Fetch student progress on mount
   useEffect(() => {
@@ -79,8 +85,8 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  // Map of all course activities with their section title
-  const flatActivities = React.useMemo(() => {
+  // Map of all course activities
+  const flatActivities = useMemo(() => {
     const list: { sectionId: string; sectionTitle: string; activity: any }[] = [];
     courseData.sections.forEach(s => {
       s.activities.forEach(a => {
@@ -97,7 +103,7 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
   const totalCourseActivities = flatActivities.length;
 
   // Completed activities
-  const completedEntries = Object.values(progressMap).filter(p => p.completed);
+  const completedEntries = Object.values(progressMap).filter(p => p?.completed);
   const completedCount = completedEntries.length;
   const overallPercent = totalCourseActivities > 0
     ? Math.round((completedCount / totalCourseActivities) * 100)
@@ -126,18 +132,73 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
   // Weak activities (score < 80%)
   const weakEntries = completedEntries.filter(p => (p.score || 0) < 80);
 
-  // Filter completed activities for list
-  const filteredCompleted = flatActivities.filter(item => {
-    const p = progressMap[item.activity.id];
-    if (!p || !p.completed) return false;
-    if (!searchFilter.trim()) return true;
-    const q = searchFilter.toLowerCase();
-    return (
-      item.activity.title.toLowerCase().includes(q) ||
-      item.activity.id.toLowerCase().includes(q) ||
-      item.sectionTitle.toLowerCase().includes(q)
-    );
-  });
+  // Achievements calculation
+  const achievements = useMemo(
+    () => computeAchievements(courseData, progressMap, studentSubmissions),
+    [courseData, progressMap, studentSubmissions]
+  );
+  const unlockedAchievementsCount = achievements.filter(a => a.unlocked).length;
+
+  // Grouped by section for the requested "folded completed topics"
+  // e.g. Tema 1 (12/12), Tema 2 (5/15) with toggle to view exercises
+  const sectionSummary = useMemo(() => {
+    return courseData.sections.map((sec, secIdx) => {
+      const allActs = sec.activities;
+      const totalInSec = allActs.length;
+      const completedInSec = allActs.filter(a => progressMap[a.id]?.completed);
+      const completedCountInSec = completedInSec.length;
+      const percentInSec = totalInSec > 0 ? Math.round((completedCountInSec / totalInSec) * 100) : 0;
+      const avgScoreInSec = completedCountInSec > 0
+        ? Math.round(completedInSec.reduce((acc, a) => acc + (progressMap[a.id]?.score || 0), 0) / completedCountInSec)
+        : 0;
+
+      return {
+        sectionId: sec.sectionId,
+        secIdx,
+        title: sec.title,
+        total: totalInSec,
+        completed: completedCountInSec,
+        percent: percentInSec,
+        avgScore: avgScoreInSec,
+        activities: allActs.map(a => ({
+          activity: a,
+          progress: progressMap[a.id]
+        }))
+      };
+    });
+  }, [courseData.sections, progressMap]);
+
+  const toggleSection = (sectionId: string) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [sectionId]: !prev[sectionId]
+    }));
+  };
+
+  const expandAllSections = () => {
+    const all: Record<string, boolean> = {};
+    courseData.sections.forEach(s => {
+      all[s.sectionId] = true;
+    });
+    setExpandedSections(all);
+  };
+
+  const collapseAllSections = () => {
+    setExpandedSections({});
+  };
+
+  // Filter sections by search
+  const filteredSections = useMemo(() => {
+    if (!searchFilter.trim()) return sectionSummary;
+    const q = searchFilter.toLowerCase().trim();
+    return sectionSummary.filter(sec => {
+      const matchSec = sec.title.toLowerCase().includes(q) || sec.sectionId.toLowerCase().includes(q);
+      const matchAct = sec.activities.some(item =>
+        item.activity.title.toLowerCase().includes(q) || item.activity.id.toLowerCase().includes(q)
+      );
+      return matchSec || matchAct;
+    });
+  }, [sectionSummary, searchFilter]);
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto">
@@ -255,25 +316,29 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
               </span>
             </div>
 
-            {/* KPI 4: Correct Answers */}
-            <div className="bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5 truncate">
-                {t('student_card_kpi_answers')}
+            {/* KPI 4: Achievements Trophy */}
+            <div
+              onClick={() => setActiveTab('achievements')}
+              className="bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-2xs cursor-pointer hover:border-amber-300 transition-colors group"
+            >
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5 truncate flex items-center justify-between">
+                <span>{t('achievements_title')}</span>
+                <Trophy className="w-3 h-3 text-amber-500" />
               </span>
               <div className="flex items-baseline gap-1">
-                <span className="text-lg sm:text-2xl font-black text-emerald-600">
-                  {totalCorrectAnswers}
+                <span className="text-lg sm:text-2xl font-black text-amber-600">
+                  {unlockedAchievementsCount}
                 </span>
-                <span className="text-[11px] sm:text-xs text-slate-400 font-semibold">{t('stats_kpi_correct_answers')}</span>
+                <span className="text-[11px] sm:text-xs text-slate-400 font-semibold">/ {achievements.length}</span>
               </div>
-              <span className="text-[10px] text-slate-500 mt-1 block truncate">
-                {t('student_card_gaps_solved')}
+              <span className="text-[10px] text-amber-600 font-semibold mt-1 block truncate group-hover:underline">
+                {t('student_card_tab_achievements')} →
               </span>
             </div>
           </div>
         </div>
 
-        {/* Tab Navigation (Responsive, horizontally scrollable on mobile, no clipping) */}
+        {/* Tab Navigation (Responsive, horizontally scrollable on mobile) */}
         <div className="px-3 sm:px-5 pt-2 border-b border-slate-200 flex gap-2 sm:gap-4 shrink-0 bg-white overflow-x-auto no-scrollbar">
           <button
             type="button"
@@ -289,6 +354,23 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
             <span className="sm:hidden">{t('student_card_tab_exercises_short')}</span>
             <span className="text-xs px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-semibold">
               {completedCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('achievements')}
+            className={`pb-2.5 px-2 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'achievements'
+                ? 'border-amber-600 text-amber-600'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Trophy className="w-4 h-4" />
+            <span className="hidden sm:inline">{t('student_card_tab_achievements')}</span>
+            <span className="sm:hidden">{t('student_card_tab_achievements_short')}</span>
+            <span className="text-xs px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-700 font-semibold">
+              {unlockedAchievementsCount}/{achievements.length}
             </span>
           </button>
 
@@ -336,86 +418,183 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
             </div>
           ) : (
             <>
-              {/* TAB 1: COMPLETED EXERCISES */}
+              {/* TAB 1: COMPLETED TOPICS (FOLDED ACCORDIONS: Tema 1 (12/12), Tema 2 (5/15)) */}
               {activeTab === 'exercises' && (
                 <div className="space-y-3">
-                  {/* Search within completed */}
-                  <div className="relative mb-3">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="student-card-search"
-                      name="studentCardSearch"
-                      type="text"
-                      value={searchFilter}
-                      onChange={e => setSearchFilter(e.target.value)}
-                      placeholder={t('student_card_search_ph')}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900"
-                    />
+                  {/* Top toolbar with search and expand/collapse */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 mb-3">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="student-card-search"
+                        name="studentCardSearch"
+                        type="text"
+                        value={searchFilter}
+                        onChange={e => setSearchFilter(e.target.value)}
+                        placeholder={t('student_card_search_ph')}
+                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={expandAllSections}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {t('stats_expand_all')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={collapseAllSections}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {t('stats_collapse_all')}
+                      </button>
+                    </div>
                   </div>
 
-                  {filteredCompleted.length === 0 ? (
+                  {filteredSections.length === 0 ? (
                     <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-500 text-xs">
                       {searchFilter ? t('student_card_no_search_results') : t('student_card_no_exercises')}
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      {filteredCompleted.map(({ sectionTitle, activity }) => {
-                        const p = progressMap[activity.id];
-                        const score = p?.score || 0;
+                    <div className="space-y-2.5">
+                      {filteredSections.map(sec => {
+                        const isExpanded = !!expandedSections[sec.sectionId] || !!searchFilter.trim();
+                        const is100Percent = sec.completed === sec.total && sec.total > 0;
+                        const hasProgress = sec.completed > 0;
+
                         return (
                           <div
-                            key={activity.id}
-                            className="p-3 bg-white border border-slate-200/90 rounded-2xl flex items-center justify-between gap-3 hover:border-blue-300 transition-colors shadow-2xs"
+                            key={sec.sectionId}
+                            className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-2xs hover:border-slate-300 transition-all"
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 mb-0.5">
-                                <span className="text-[10px] font-bold text-slate-400 font-mono">
-                                  #{activity.id}
-                                </span>
-                                <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.2 rounded truncate max-w-[200px]">
-                                  {sectionTitle}
-                                </span>
-                                <span className="text-[10px] font-bold uppercase text-slate-500 px-1.5 py-0.2 bg-slate-100 rounded">
-                                  {activity.type}
-                                </span>
+                            {/* Folded Section Header: e.g. Tema 1 (12/12) */}
+                            <button
+                              type="button"
+                              onClick={() => toggleSection(sec.sectionId)}
+                              className="w-full text-left p-3.5 sm:p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                            >
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap mb-1">
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 uppercase tracking-wider">
+                                    {sec.title.includes(':')
+                                      ? sec.title.split(':')[0]
+                                      : `Tema ${sec.secIdx}`}
+                                  </span>
+                                  {/* Requested (completed/total) format: e.g. (12/12) or (5/15) */}
+                                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                                    is100Percent
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : hasProgress
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-slate-100 text-slate-500'
+                                  }`}>
+                                    {sec.completed} / {sec.total}
+                                  </span>
+                                  {hasProgress && (
+                                    <span className="text-[11px] text-slate-500 hidden sm:inline">
+                                      • Ср. балл: <b>{sec.avgScore}%</b>
+                                    </span>
+                                  )}
+                                </div>
+
+                                <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                                  {sec.title}
+                                </h3>
                               </div>
-                              <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                                {activity.title}
-                              </h4>
-                              {p?.lastAttemptAt && (
-                                <span className="text-[10px] text-slate-400 block mt-0.5">
-                                  {t('student_card_completed_at')} {new Date(p.lastAttemptAt).toLocaleString()}
-                                </span>
-                              )}
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="text-right hidden sm:block">
+                                  <span className="text-xs font-black text-slate-700">{sec.percent}%</span>
+                                </div>
+                                <div className={`p-1.5 rounded-full bg-slate-100 text-slate-500 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180 bg-blue-50 text-blue-600' : ''
+                                }`}>
+                                  <ChevronDown className="w-4 h-4" />
+                                </div>
+                              </div>
+                            </button>
+
+                            {/* Section Progress Bar */}
+                            <div className="w-full h-1 bg-slate-100">
+                              <div
+                                className={`h-full transition-all duration-300 ${
+                                  is100Percent ? 'bg-emerald-500' : 'bg-blue-600'
+                                }`}
+                                style={{ width: `${sec.percent}%` }}
+                              />
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className={`text-xs font-black px-2.5 py-1 rounded-xl ${
-                                score >= 90
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : score >= 70
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : score >= 50
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-rose-100 text-rose-800'
-                              }`}>
-                                {score}%
-                              </span>
+                            {/* Expanded Lessons inside this Topic */}
+                            {isExpanded && (
+                              <div className="p-2 sm:p-3 bg-slate-50/70 border-t border-slate-100 space-y-1.5">
+                                {sec.activities.map(({ activity, progress }) => {
+                                  const isDone = !!progress?.completed;
+                                  const score = progress?.score || 0;
 
-                              {onSelectActivity && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onSelectActivity(activity.id);
-                                    onClose();
-                                  }}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                                  title={t('student_card_open_act')}
-                                >
-                                  <ChevronRight className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
+                                  return (
+                                    <div
+                                      key={activity.id}
+                                      onClick={() => {
+                                        if (onSelectActivity) {
+                                          onSelectActivity(activity.id);
+                                          onClose();
+                                        }
+                                      }}
+                                      className={`p-2.5 sm:p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                                        isDone
+                                          ? 'bg-white border-slate-200 hover:border-blue-400 cursor-pointer shadow-2xs'
+                                          : 'bg-white/60 border-dashed border-slate-200 text-slate-400 cursor-pointer hover:bg-white'
+                                      }`}
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 mb-0.5">
+                                          <span className="text-[10px] font-mono text-slate-400">
+                                            #{activity.id}
+                                          </span>
+                                          <span className="text-[10px] uppercase font-bold text-slate-500 px-1 py-0.2 bg-slate-100 rounded">
+                                            {activity.type}
+                                          </span>
+                                          {isDone && (
+                                            <span className="text-[10px] text-emerald-600 font-semibold flex items-center gap-0.5">
+                                              <CheckCircle2 className="w-3 h-3" />
+                                            </span>
+                                          )}
+                                        </div>
+                                        <h4 className={`text-xs sm:text-sm font-semibold truncate ${
+                                          isDone ? 'text-slate-900' : 'text-slate-600'
+                                        }`}>
+                                          {activity.title}
+                                        </h4>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {isDone ? (
+                                          <span className={`text-xs font-black px-2 py-0.5 rounded-lg ${
+                                            score >= 90
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : score >= 70
+                                              ? 'bg-blue-100 text-blue-800'
+                                              : score >= 50
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : 'bg-rose-100 text-rose-800'
+                                          }`}>
+                                            {score}%
+                                          </span>
+                                        ) : (
+                                          <span className="text-[11px] text-slate-400 italic">
+                                            Не пройден
+                                          </span>
+                                        )}
+                                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -424,7 +603,85 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
                 </div>
               )}
 
-              {/* TAB 2: WRITTEN ASSIGNMENTS TO TEACHER */}
+              {/* TAB 2: ACHIEVEMENTS & TROPHIES */}
+              {activeTab === 'achievements' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                        <Trophy className="w-4 h-4 text-amber-500" />
+                        <span>{t('achievements_title')}</span>
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {t('achievements_unlocked_count', {
+                          unlocked: unlockedAchievementsCount,
+                          total: achievements.length
+                        })}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+                        {Math.round((unlockedAchievementsCount / achievements.length) * 100)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {achievements.map(ach => (
+                      <div
+                        key={ach.id}
+                        className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 shadow-2xs ${
+                          ach.unlocked
+                            ? 'bg-gradient-to-br from-amber-50/70 via-white to-orange-50/50 border-amber-200'
+                            : 'bg-slate-50/70 border-slate-200 opacity-60'
+                        }`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 ${
+                          ach.unlocked
+                            ? 'bg-amber-100 border border-amber-300 shadow-xs'
+                            : 'bg-slate-200 filter grayscale'
+                        }`}>
+                          {ach.icon}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1 mb-0.5">
+                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                              {t(ach.titleKey)}
+                            </h4>
+                            {ach.unlocked && (
+                              <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded">
+                                ✓ Открыто
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">
+                            {t(ach.descKey)}
+                          </p>
+
+                          {/* Mini Progress */}
+                          <div className="mt-2 flex items-center gap-2">
+                            <div className="flex-1 bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  ach.unlocked ? 'bg-amber-500' : 'bg-slate-400'
+                                }`}
+                                style={{ width: `${ach.progress}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono text-slate-400 font-bold shrink-0">
+                              {ach.progressText}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: WRITTEN ASSIGNMENTS TO TEACHER */}
               {activeTab === 'submissions' && (
                 <div className="space-y-3">
                   {studentSubmissions.length === 0 ? (
@@ -449,38 +706,55 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
                                   {sub.activityTitle}
                                 </h4>
                               </div>
-
-                              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                                isReviewed
-                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
-                              }`}>
-                                {isReviewed
-                                  ? `${t('subs_status_reviewed')} • ${t('subs_grade_label')} ${sub.grade}/10`
-                                  : t('subs_status_pending')}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                {isReviewed ? (
+                                  <span className="px-2.5 py-1 bg-purple-100 text-purple-800 font-black text-xs rounded-xl flex items-center gap-1">
+                                    <Award className="w-3.5 h-3.5" />
+                                    {sub.grade !== undefined ? `${sub.grade} / 10` : 'Notat'}
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-1 bg-amber-100 text-amber-800 font-semibold text-xs rounded-xl flex items-center gap-1">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    {t('sub_status_pending')}
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Student text */}
-                            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed font-sans">
+                            {/* Submitted text preview */}
+                            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-700 leading-relaxed font-sans max-h-36 overflow-y-auto whitespace-pre-wrap">
                               {sub.submissionText}
                             </div>
 
                             {/* Teacher feedback if reviewed */}
-                            {sub.teacherFeedback && (
-                              <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-xs text-emerald-950 space-y-1">
-                                <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-800 block">
-                                  {t('subs_feedback_label')}
+                            {isReviewed && sub.teacherFeedback && (
+                              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">
+                                  {t('sub_feedback_title')}:
                                 </span>
-                                <p className="leading-relaxed whitespace-pre-wrap font-sans">
+                                <p className="text-xs text-emerald-950 whitespace-pre-wrap leading-relaxed">
                                   {sub.teacherFeedback}
                                 </p>
                               </div>
                             )}
 
-                            <span className="text-[10px] text-slate-400 block pt-1">
-                              {t('student_card_submitted_at')} {new Date(sub.createdAt).toLocaleString()}
-                            </span>
+                            <div className="text-[10px] text-slate-400 flex items-center justify-between pt-1">
+                              <span>
+                                {t('student_card_submitted_at')} {new Date(sub.createdAt).toLocaleString()}
+                              </span>
+                              {onSelectActivity && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onSelectActivity(sub.activityId);
+                                    onClose();
+                                  }}
+                                  className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                                >
+                                  {t('student_card_open_act')} →
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
@@ -489,14 +763,13 @@ export const StudentCardModal: React.FC<StudentCardModalProps> = ({
                 </div>
               )}
 
-              {/* TAB 3: WEAK AREAS (<80%) */}
+              {/* TAB 4: WEAK AREAS (<80%) */}
               {activeTab === 'weak' && (
                 <div className="space-y-3">
-                  {completedCount === 0 ? (
-                    /* Student hasn't started lessons yet */
-                    <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-600 text-xs space-y-1.5">
-                      <Info className="w-8 h-8 text-blue-500 mx-auto mb-1" />
-                      <span className="font-bold block text-sm text-slate-900">
+                  {completedEntries.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-500 text-xs space-y-1">
+                      <Info className="w-8 h-8 text-slate-300 mx-auto mb-1" />
+                      <span className="font-bold block text-sm">
                         {t('student_card_not_started_title')}
                       </span>
                       <p className="text-slate-500 max-w-sm mx-auto leading-relaxed">
